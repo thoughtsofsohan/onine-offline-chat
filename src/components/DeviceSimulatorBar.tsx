@@ -9,11 +9,13 @@ import {
   Cloud, 
   Brain, 
   Presentation, 
-  Activity,
-  ArrowRightLeft
+  Activity, 
+  Zap,
+  Radio
 } from 'lucide-react';
 import type { UserProfile } from '../types';
 import { relayClient } from '../lib/relayClient';
+import { wsClient } from '../lib/wsClient';
 
 interface DeviceSimulatorBarProps {
   currentUser: UserProfile;
@@ -39,11 +41,16 @@ export const DeviceSimulatorBar: React.FC<DeviceSimulatorBarProps> = ({
   isSyncing
 }) => {
   const [cloudQueueCount, setCloudQueueCount] = useState<number>(0);
+  const [wsStatus, setWsStatus] = useState<{ isConnected: boolean; latencyMs: number }>({
+    isConnected: true,
+    latencyMs: 1
+  });
 
   useEffect(() => {
     const updateStats = async () => {
       const stats = await relayClient.getCloudStats();
       setCloudQueueCount(stats.stats.inFlightEphemeralMessages);
+      setWsStatus(wsClient.getStatus());
     };
 
     updateStats();
@@ -96,6 +103,19 @@ export const DeviceSimulatorBar: React.FC<DeviceSimulatorBarProps> = ({
 
       {/* Center: Network & Sync Simulator Controls */}
       <div className="flex items-center gap-2">
+        {/* Real-Time WebSocket Push Badge */}
+        <div 
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border bg-emerald-500/10 border-emerald-500/30 text-emerald-400 font-mono text-[11px]"
+          title="Sub-millisecond WebSocket instant push and immediate cloud ACK purge"
+        >
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          </span>
+          <Zap className="w-3 h-3 text-amber-400" />
+          <span>WebSocket: Live ({wsStatus.latencyMs}ms)</span>
+        </div>
+
         <button
           onClick={() => onToggleOnline(!isOnline)}
           className={`flex items-center gap-1.5 px-3 py-1 rounded-md border font-medium transition-all ${
@@ -108,12 +128,12 @@ export const DeviceSimulatorBar: React.FC<DeviceSimulatorBarProps> = ({
           {isOnline ? (
             <>
               <Wifi className="w-3.5 h-3.5" />
-              <span>Online (WAN Connected)</span>
+              <span>Online (WAN)</span>
             </>
           ) : (
             <>
               <WifiOff className="w-3.5 h-3.5" />
-              <span>Offline (Disconnected)</span>
+              <span>Offline</span>
             </>
           )}
         </button>
@@ -127,7 +147,7 @@ export const DeviceSimulatorBar: React.FC<DeviceSimulatorBarProps> = ({
           title="Query ephemeral relay for sequence updates and catch-up logs"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-blue-400' : ''}`} />
-          <span>{isSyncing ? 'Syncing...' : 'Sync Catchup'}</span>
+          <span>{isSyncing ? 'Syncing...' : 'Sync'}</span>
         </button>
 
         {/* Ephemeral Cloud Storage Counter */}
@@ -141,7 +161,7 @@ export const DeviceSimulatorBar: React.FC<DeviceSimulatorBarProps> = ({
           title="Click to inspect live Cloud Relay storage"
         >
           <Cloud className="w-3.5 h-3.5" />
-          <span>Cloud Transit Queue:</span>
+          <span>Cloud Queue:</span>
           <span className="font-mono font-bold px-1.5 py-0.2 bg-black/40 rounded">
             {cloudQueueCount} {cloudQueueCount === 1 ? 'item' : 'items'}
           </span>

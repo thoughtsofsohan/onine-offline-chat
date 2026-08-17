@@ -1,9 +1,10 @@
 // Sync Engine & Monotonic Sequence Manager
-// Manages local-first event log, offline queue, ACK purging, and tombstone propagation.
+// Manages local-first event log, offline queue, ACK purging, and real-time WebSocket propagation.
 
 import { db } from './db';
 import { encryptPayload, decryptPayload } from './crypto';
 import { relayClient, type EphemeralWireMessage } from './relayClient';
+import { wsClient, type WebSocketEventPayload } from './wsClient';
 import type { Message, UserProfile, SyncTombstone } from '../types';
 
 export class SyncEngine {
@@ -11,6 +12,109 @@ export class SyncEngine {
   private isOnline: boolean = true;
   private syncIntervalId: any = null;
   private isSyncing: boolean = false;
+  private unsubscribeWs: (() => void) | null = null;
+
+  constructor() {
+    this.initWebSocketListeners();
+  }
+
+  private initWebSocketListeners() {
+    this.unsubscribeWs = wsClient.subscribe(async (event: WebSocketEventPayload) => {
+      if (!this.isOnline) return;
+
+      const currentUserId = this.currentPartition === 'pc1' ? 'alice_pc1' : 'bob_pc2';
+
+      // 1. Real-Time Message Push over WebSocket
+      if (event.type === 'DISPATCH') {
+        const item: EphemeralWireMessage = event.payload;
+        if (!item || item.senderId === currentUserId) return;
+
+        // Check if message exists locally in THIS partition
+        const existing = await db.messages
+          .where('[id+localDevicePartition]')
+          .equals([item.id, this.currentPartition])
+          .first();
+
+        if (existing) return;
+
+        // Instant local decryption
+        const plaintext = await decryptPayload(item.encryptedPayload, item.iv, item.channelId);
+        const senderName = item.senderId.includes('alice') ? 'Alice (SecOps Lead)' : 'Bob (Core Architect)';
+        const senderAvatar = item.senderId.includes('alice')
+          ? 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80'
+          : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
+
+        const ingestedMessage: Message = {
+          id: item.id,
+          channelId: item.channelId,
+          senderId: item.senderId,
+          senderName,
+          senderAvatar,
+          content: plaintext,
+          encryptedPayload: item.encryptedPayload,
+          iv: item.iv,
+          timestamp: item.timestamp || Date.now(),
+          sequenceNumber: item.sequenceNumber,
+          status: 'DELIVERED_PURGED',
+          localDevicePartition: this.currentPartition
+        };
+
+        await db.messages.put(ingestedMessage);
+
+        // Instant Delivery ACK -> Purges the cloud database (Upstash Redis) immediately!
+        await relayClient.sendAck([item.id], currentUserId);
+        wsClient.broadcast('ACK', { messageIds: [item.id] }, this.currentPartition, currentUserId);
+      }
+
+      // 2. Real-Time Delete for Everyone Tombstone
+      if (event.type === 'DELETE_TOMBSTONE') {
+        const item: EphemeralWireMessage = event.payload;
+        if (!item) return;
+
+        try {
+          const payload = JSON.parse(item.encryptedPayload);
+          if (payload.targetMessageId) {
+            const target = await db.messages
+              .where('[id+localDevicePartition]')
+              .equals([payload.targetMessageId, this.currentPartition])
+              .first();
+
+            if (target) {
+              await db.messages.put({
+                ...target,
+                isDeleted: true,
+                content: '🚫 This message was deleted for everyone.',
+                deletedAt: Date.now(),
+                status: 'DELIVERED_PURGED'
+              });
+            }
+          }
+        } catch {}
+
+        await relayClient.sendAck([item.id], currentUserId);
+      }
+
+      // 3. Real-Time Delivery Acknowledgment
+      if (event.type === 'ACK') {
+        const { messageIds } = event.payload || {};
+        if (messageIds && Array.isArray(messageIds)) {
+          for (const mid of messageIds) {
+            const target = await db.messages
+              .where('[id+localDevicePartition]')
+              .equals([mid, this.currentPartition])
+              .first();
+
+            if (target && target.status !== 'DELIVERED_PURGED') {
+              await db.messages.put({
+                ...target,
+                status: 'DELIVERED_PURGED'
+              });
+            }
+          }
+        }
+      }
+    });
+  }
 
   setPartition(partition: 'pc1' | 'pc2') {
     this.currentPartition = partition;
@@ -55,7 +159,7 @@ export class SyncEngine {
     const seq = await this.getNextSequenceNumber();
     const messageId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-    // 1. Encrypt payload locally
+    // 1. Encrypt payload locally (AES-GCM-256)
     const { ciphertext, iv } = await encryptPayload(content, channelId);
 
     const newMsg: Message = {
@@ -77,7 +181,7 @@ export class SyncEngine {
     // 2. Persist locally first (Local-First principle)
     await db.messages.put(newMsg);
 
-    // 3. If online, dispatch to Ephemeral Cloud Relay
+    // 3. If online, dispatch to Ephemeral Cloud Relay & Push over WebSocket
     if (this.isOnline) {
       const wireMessage: EphemeralWireMessage = {
         id: messageId,
@@ -91,13 +195,17 @@ export class SyncEngine {
         timestamp: newMsg.timestamp
       };
 
+      // Store in Upstash KV (store-and-forward fallback if recipient is offline)
       await relayClient.dispatchMessage(wireMessage);
+
+      // Instant Real-Time Push over WebSocket
+      wsClient.broadcast('DISPATCH', wireMessage, this.currentPartition, currentUser.id, channelId);
     }
 
     return newMsg;
   }
 
-  // Delete for Everyone (Dispatches Tombstone)
+  // Delete for Everyone (Dispatches Tombstone over WebSocket and Cloud)
   async deleteMessageForEveryone(messageId: string, currentUser: UserProfile): Promise<void> {
     const msg = await db.messages
       .where('[id+localDevicePartition]')
@@ -129,7 +237,7 @@ export class SyncEngine {
     };
     await db.tombstones.put(tombstone);
 
-    // 3. Dispatch deletion tombstone over cloud relay if online
+    // 3. Dispatch deletion tombstone over cloud relay & WebSocket
     if (this.isOnline) {
       const wireMessage: EphemeralWireMessage = {
         id: tombstoneId,
@@ -144,10 +252,11 @@ export class SyncEngine {
       };
 
       await relayClient.dispatchMessage(wireMessage);
+      wsClient.broadcast('DELETE_TOMBSTONE', wireMessage, this.currentPartition, currentUser.id, msg.channelId);
     }
   }
 
-  // Catch-up sync: Queries pending items from relay, decrypts locally, writes to local DB, and sends ACK to wipe cloud copy
+  // Catch-up sync: Fallback when reconnecting after being offline
   async triggerCatchUpSync(activeChannelId: string = 'general'): Promise<{ syncedCount: number; purgedFromCloud: number }> {
     if (!this.isOnline || this.isSyncing) return { syncedCount: 0, purgedFromCloud: 0 };
 
@@ -195,7 +304,6 @@ export class SyncEngine {
             .first();
 
           if (existing) {
-            // If already present, ensure it's marked as delivered
             if (existing.status !== 'DELIVERED_PURGED') {
               await db.messages.put({
                 ...existing,
@@ -225,7 +333,7 @@ export class SyncEngine {
             iv: item.iv,
             timestamp: item.timestamp || Date.now(),
             sequenceNumber: item.sequenceNumber,
-            status: 'DELIVERED_PURGED', // Delivered locally, now purged from cloud
+            status: 'DELIVERED_PURGED',
             localDevicePartition: this.currentPartition
           };
 
@@ -235,7 +343,7 @@ export class SyncEngine {
         }
       }
 
-      // 4. Send Delivery ACK -> PURGE FROM CLOUD MEMORY / UPSTASH
+      // Send Delivery ACK -> Purges from Upstash Redis
       let purgedCount = 0;
       if (ackIds.length > 0) {
         const ackRes = await relayClient.sendAck(ackIds, currentUserId);
