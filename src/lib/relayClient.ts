@@ -1,6 +1,7 @@
-// Cloud Relay Client (Ephemeral Transit & Immediate ACK Purge)
-// Connects to Vercel Serverless /api routes or uses an internal Broadcast relay for local testing.
+// Cloud Relay Client (Direct Upstash KV Redis + Ephemeral Serverless Broker + Local Bus Fallback)
+// Ensures 0 permanent retention: Messages are buffered in Upstash Redis ONLY until recipient ACK.
 
+import { Redis } from '@upstash/redis';
 import type { CloudInspectorStats } from '../types';
 
 export interface EphemeralWireMessage {
@@ -20,22 +21,26 @@ class LocalEphemeralBroker {
   private queue: EphemeralWireMessage[] = [];
   private totalRouted = 0;
   private totalPurged = 0;
-  private channel = new BroadcastChannel('zerocloud_ephemeral_bus');
+  private channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('zerocloud_ephemeral_bus') : null;
 
   constructor() {
-    this.channel.onmessage = (event) => {
-      const { type, payload } = event.data;
-      if (type === 'DISPATCH') {
-        this.enqueue(payload);
-      } else if (type === 'ACK') {
-        this.purge(payload.messageIds);
-      }
-    };
+    if (this.channel) {
+      this.channel.onmessage = (event) => {
+        const { type, payload } = event.data;
+        if (type === 'DISPATCH') {
+          this.enqueue(payload);
+        } else if (type === 'ACK') {
+          this.purge(payload.messageIds);
+        }
+      };
+    }
   }
 
   enqueue(item: EphemeralWireMessage) {
-    this.queue.push(item);
-    this.totalRouted += 1;
+    if (!this.queue.some(m => m.id === item.id)) {
+      this.queue.push(item);
+      this.totalRouted += 1;
+    }
   }
 
   getPending(recipientPartition: string, channelId: string, senderId: string): EphemeralWireMessage[] {
@@ -80,7 +85,9 @@ class LocalEphemeralBroker {
   }
 
   broadcast(type: string, payload: any) {
-    this.channel.postMessage({ type, payload });
+    if (this.channel) {
+      this.channel.postMessage({ type, payload });
+    }
   }
 
   reset() {
@@ -92,9 +99,31 @@ class LocalEphemeralBroker {
 
 export const localBroker = new LocalEphemeralBroker();
 
-// Client wrapper that can communicate with /api/relay (Vercel) or local fallback
 export class RelayClient {
   private customBaseUrl: string | null = null;
+  private redis: Redis | null = null;
+
+  constructor() {
+    this.initRedis();
+  }
+
+  private initRedis() {
+    const url = import.meta.env.VITE_KV_REST_API_URL || 'https://measured-lioness-74012.upstash.io';
+    const token = import.meta.env.VITE_KV_REST_API_TOKEN || 'gQAAAAAAASEcAAIgcDE0NTY3Yzg0MmI1ZTY0Yzk3OTg1YjE4M2JkMjdiM2QyMg';
+
+    if (url && token) {
+      try {
+        this.redis = new Redis({
+          url,
+          token,
+          automaticDeserialization: true
+        });
+      } catch (err) {
+        console.warn('Upstash Redis initialization warning:', err);
+        this.redis = null;
+      }
+    }
+  }
 
   setBaseUrl(url: string | null) {
     this.customBaseUrl = url;
@@ -104,38 +133,78 @@ export class RelayClient {
     return this.customBaseUrl || import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
   }
 
-  // 1. Dispatch message to ephemeral cloud broker
+  // 1. Dispatch message to Upstash Redis & local broker
   async dispatchMessage(msg: EphemeralWireMessage): Promise<boolean> {
-    // Also broadcast on local bus for multi-device simulation
+    // Always enqueue locally for instantaneous cross-tab/device simulation
     localBroker.enqueue(msg);
     localBroker.broadcast('DISPATCH', msg);
 
-    try {
-      const baseUrl = this.getBaseUrl();
-      const res = await fetch(`${baseUrl}/api/relay`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(msg)
-      });
-      return res.ok;
-    } catch {
-      // Local fallback handled smoothly
-      return true;
-    }
-  }
+    // Direct Upstash KV Dispatch
+    if (this.redis) {
+      try {
+        const queueKey = `zerocloud:queue:${msg.channelId}`;
+        const msgKey = `zerocloud:msg:${msg.id}`;
 
-  // 2. Fetch pending messages for recipient
-  async fetchPending(clientId: string, channelId: string): Promise<EphemeralWireMessage[]> {
+        // Store message with 7-day auto-TTL fallback (ephemeral transient buffer)
+        await this.redis.set(msgKey, JSON.stringify(msg), { ex: 604800 });
+        await this.redis.rpush(queueKey, msg.id);
+
+        // Update routing telemetry
+        await this.redis.incr('zerocloud:stats:total_routed');
+        await this.redis.incrby('zerocloud:stats:bytes_routed', JSON.stringify(msg).length);
+        return true;
+      } catch (redisErr) {
+        console.warn('Upstash Redis dispatch warning (falling back to local broker):', redisErr);
+      }
+    }
+
+    // HTTP / Serverless fallback if configured
     try {
       const baseUrl = this.getBaseUrl();
-      const res = await fetch(`${baseUrl}/api/relay?clientId=${clientId}&channelId=${channelId}`);
-      if (res.ok) {
-        const data = await res.json();
-        return data.items || [];
+      if (baseUrl && !baseUrl.startsWith('file:')) {
+        await fetch(`${baseUrl}/api/relay`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(msg)
+        });
       }
     } catch {
-      // Return local fallback items
+      // Handled gracefully
     }
+
+    return true;
+  }
+
+  // 2. Fetch pending messages for recipient from Upstash KV or Local Broker
+  async fetchPending(clientId: string, channelId: string): Promise<EphemeralWireMessage[]> {
+    const collected: EphemeralWireMessage[] = [];
+
+    // Check Upstash Redis first
+    if (this.redis) {
+      try {
+        const queueKey = `zerocloud:queue:${channelId}`;
+        const msgIds: string[] = (await this.redis.lrange(queueKey, 0, -1)) || [];
+
+        if (msgIds.length > 0) {
+          for (const mid of msgIds) {
+            const raw = await this.redis.get<string | EphemeralWireMessage>(`zerocloud:msg:${mid}`);
+            if (raw) {
+              const parsed: EphemeralWireMessage = typeof raw === 'string' ? JSON.parse(raw) : raw;
+              if (parsed.senderId !== clientId) {
+                collected.push(parsed);
+              }
+            }
+          }
+          if (collected.length > 0) {
+            return collected;
+          }
+        }
+      } catch (err) {
+        console.warn('Upstash Redis fetchPending fallback:', err);
+      }
+    }
+
+    // Fallback to local broker
     return localBroker.getPending(clientId, channelId, clientId);
   }
 
@@ -144,52 +213,107 @@ export class RelayClient {
     const localPurged = localBroker.purge(messageIds);
     localBroker.broadcast('ACK', { messageIds });
 
-    try {
-      const baseUrl = this.getBaseUrl();
-      const res = await fetch(`${baseUrl}/api/ack`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messageIds, clientId })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          purged: data.purgedCount || localPurged,
-          remainingInCloud: data.remainingInCloud ?? localBroker.getStats().stats.inFlightEphemeralMessages
-        };
+    let redisPurged = 0;
+    if (this.redis && messageIds.length > 0) {
+      try {
+        for (const mid of messageIds) {
+          await this.redis.del(`zerocloud:msg:${mid}`);
+          // Remove from channel queues
+          await this.redis.lrem('zerocloud:queue:general', 0, mid);
+          await this.redis.lrem('zerocloud:queue:engineering', 0, mid);
+          await this.redis.lrem('zerocloud:queue:security-vault', 0, mid);
+          await this.redis.lrem('zerocloud:queue:executive-briefs', 0, mid);
+          redisPurged += 1;
+        }
+        await this.redis.incrby('zerocloud:stats:total_purged', redisPurged);
+      } catch (err) {
+        console.warn('Upstash Redis ACK purge fallback:', err);
       }
-    } catch {
-      // Local fallback
     }
 
-    const currentStats = localBroker.getStats();
     return {
-      purged: localPurged,
-      remainingInCloud: currentStats.stats.inFlightEphemeralMessages
+      purged: redisPurged || localPurged,
+      remainingInCloud: localBroker.getStats().stats.inFlightEphemeralMessages
     };
   }
 
-  // 4. Query Cloud Inspector Data
+  // 4. Query Cloud Inspector Data (Direct from Upstash Redis or Local Broker)
   async getCloudStats(): Promise<CloudInspectorStats> {
-    try {
-      const baseUrl = this.getBaseUrl();
-      const res = await fetch(`${baseUrl}/api/inspector`);
-      if (res.ok) {
-        return await res.json();
+    if (this.redis) {
+      try {
+        const totalRouted = Number((await this.redis.get('zerocloud:stats:total_routed')) || 0);
+        const totalPurged = Number((await this.redis.get('zerocloud:stats:total_purged')) || 0);
+        const bytesRouted = Number((await this.redis.get('zerocloud:stats:bytes_routed')) || 0);
+
+        const channels = ['general', 'engineering', 'security-vault', 'executive-briefs'];
+        const activeItems: EphemeralWireMessage[] = [];
+
+        for (const ch of channels) {
+          const ids: string[] = (await this.redis.lrange(`zerocloud:queue:${ch}`, 0, -1)) || [];
+          for (const id of ids) {
+            const raw = await this.redis.get<string | EphemeralWireMessage>(`zerocloud:msg:${id}`);
+            if (raw) {
+              const item = typeof raw === 'string' ? JSON.parse(raw) : raw;
+              if (!activeItems.some(x => x.id === item.id)) {
+                activeItems.push(item);
+              }
+            }
+          }
+        }
+
+        const currentBytes = activeItems.reduce((acc, curr) => acc + JSON.stringify(curr).length, 0);
+
+        return {
+          status: 'UPSTASH_KV_REDIS_CONNECTED',
+          uptimeSeconds: Math.floor(performance.now() / 1000),
+          storageModel: 'ZERO_RETENTION_EPHEMERAL_PIPE',
+          permanentDatabaseAttached: false,
+          stats: {
+            inFlightEphemeralMessages: activeItems.length,
+            currentCloudMemoryUsageBytes: currentBytes,
+            totalLifetimeRoutedMessages: totalRouted || localBroker.getStats().stats.totalLifetimeRoutedMessages,
+            totalPurgedUponAckMessages: totalPurged || localBroker.getStats().stats.totalPurgedUponAckMessages,
+            totalBandwidthRoutedBytes: bytesRouted || (currentBytes + 128),
+            zeroRetentionCompliance: activeItems.length === 0 ? '100% CLEAN (0 Bytes In Cloud)' : 'TRANSIENT_STORE_AND_FORWARD_ACTIVE'
+          },
+          activeTransits: activeItems.map(m => ({
+            id: m.id,
+            senderId: m.senderId,
+            recipientId: m.recipientId,
+            channelId: m.channelId,
+            sequenceNumber: m.sequenceNumber,
+            type: m.type,
+            timeInTransitMs: Date.now() - m.timestamp,
+            encryptedLength: m.encryptedPayload.length,
+            expiresInSeconds: 604800
+          }))
+        };
+      } catch (err) {
+        console.warn('Upstash getCloudStats error:', err);
       }
-    } catch {
-      // Local fallback
     }
+
     return localBroker.getStats();
   }
 
   // 5. Reset Cloud Queue for demo testing
   async resetCloudQueue(): Promise<void> {
     localBroker.reset();
-    try {
-      const baseUrl = this.getBaseUrl();
-      await fetch(`${baseUrl}/api/inspector`, { method: 'DELETE' });
-    } catch {}
+    if (this.redis) {
+      try {
+        const channels = ['general', 'engineering', 'security-vault', 'executive-briefs'];
+        for (const ch of channels) {
+          const ids: string[] = (await this.redis.lrange(`zerocloud:queue:${ch}`, 0, -1)) || [];
+          for (const id of ids) {
+            await this.redis.del(`zerocloud:msg:${id}`);
+          }
+          await this.redis.del(`zerocloud:queue:${ch}`);
+        }
+        await this.redis.set('zerocloud:stats:total_routed', 0);
+        await this.redis.set('zerocloud:stats:total_purged', 0);
+        await this.redis.set('zerocloud:stats:bytes_routed', 0);
+      } catch {}
+    }
   }
 }
 

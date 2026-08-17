@@ -43,6 +43,7 @@
   "build": {
     "appId": "com.zerocloud.chat",
     "productName": "ZeroCloud Chat",
+    "npmRebuild": false,
     "directories": {
       "output": "dist-electron"
     },
@@ -51,7 +52,7 @@
       "electron/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": "dir"
     }
   }
 }

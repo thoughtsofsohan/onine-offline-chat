@@ -5,7 +5,7 @@ import Dexie, { type Table } from 'dexie';
 import type { Message, Channel, UserProfile, SyncTombstone } from '../types';
 
 export class ZeroCloudLocalDB extends Dexie {
-  messages!: Table<Message, string>;
+  messages!: Table<Message, [string, string]>;
   channels!: Table<Channel, string>;
   users!: Table<UserProfile, string>;
   tombstones!: Table<SyncTombstone, string>;
@@ -15,6 +15,13 @@ export class ZeroCloudLocalDB extends Dexie {
     super('ZeroCloudLocalDB');
     this.version(1).stores({
       messages: 'id, channelId, senderId, recipientId, timestamp, sequenceNumber, status, localDevicePartition, [channelId+localDevicePartition]',
+      channels: 'id, name, isDirect',
+      users: 'id, name, partition',
+      tombstones: 'id, targetMessageId, sequenceNumber',
+      sequenceState: 'partition'
+    });
+    this.version(2).stores({
+      messages: '[id+localDevicePartition], id, channelId, senderId, recipientId, timestamp, sequenceNumber, status, localDevicePartition, [channelId+localDevicePartition]',
       channels: 'id, name, isDirect',
       users: 'id, name, partition',
       tombstones: 'id, targetMessageId, sequenceNumber',

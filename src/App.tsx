@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, initializeDefaultDatabase } from './lib/db';
 import { syncEngine } from './lib/syncEngine';
 import { relayClient } from './lib/relayClient';
+import { neonClient } from './lib/neonClient';
 import type { Channel, Message, UserProfile } from './types';
 
 // Components
@@ -27,12 +28,13 @@ export const App: React.FC = () => {
   const [isPitchDeckOpen, setIsPitchDeckOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Initialize DB on mount
+  // Initialize DB and Neon Postgres Identity Registry on mount
   useEffect(() => {
     initializeDefaultDatabase();
+    neonClient.initIdentityRegistry().catch(err => console.warn('Neon init on mount:', err));
     syncEngine.setPartition(activePartition);
     syncEngine.setOnlineStatus(isOnline);
-    syncEngine.startAutoSync(2500, activeChannelId);
+    syncEngine.startAutoSync(1500, activeChannelId);
 
     return () => {
       syncEngine.stopAutoSync();
@@ -42,17 +44,23 @@ export const App: React.FC = () => {
   // Update syncEngine when partition or channel changes
   useEffect(() => {
     syncEngine.setPartition(activePartition);
-    syncEngine.startAutoSync(2500, activeChannelId);
+    syncEngine.startAutoSync(1500, activeChannelId);
   }, [activePartition, activeChannelId]);
 
-  // Reactive DB queries
+  // Reactive DB queries (Partition isolated & ordered by monotonic sequence)
   const channels = useLiveQuery(() => db.channels.toArray()) || [];
   const users = useLiveQuery(() => db.users.toArray()) || [];
   const messages = useLiveQuery(
-    () => db.messages
-      .where('[channelId+localDevicePartition]')
-      .equals([activeChannelId, activePartition])
-      .sortBy('sequenceNumber'),
+    async () => {
+      const allForPartition = await db.messages
+        .where('localDevicePartition')
+        .equals(activePartition)
+        .toArray();
+
+      return allForPartition
+        .filter(m => m.channelId === activeChannelId)
+        .sort((a, b) => (a.sequenceNumber || 0) - (b.sequenceNumber || 0));
+    },
     [activeChannelId, activePartition]
   ) || [];
 
@@ -173,7 +181,9 @@ export const App: React.FC = () => {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        onRefreshData={() => {}}
+        onRefreshData={() => {
+          initializeDefaultDatabase();
+        }}
       />
     </div>
   );
