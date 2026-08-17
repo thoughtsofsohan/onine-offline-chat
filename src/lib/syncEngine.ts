@@ -61,7 +61,7 @@ export class SyncEngine {
 
         await db.messages.put(ingestedMessage);
 
-        // Instant Delivery ACK -> Purges the cloud database (Upstash Redis) immediately!
+        // Instant Delivery ACK -> Purges Upstash Redis and updates all partitions in Dexie
         await relayClient.sendAck([item.id], currentUserId);
         wsClient.broadcast('ACK', { messageIds: [item.id] }, this.currentPartition, currentUserId);
       }
@@ -74,12 +74,8 @@ export class SyncEngine {
         try {
           const payload = JSON.parse(item.encryptedPayload);
           if (payload.targetMessageId) {
-            const target = await db.messages
-              .where('[id+localDevicePartition]')
-              .equals([payload.targetMessageId, this.currentPartition])
-              .first();
-
-            if (target) {
+            const allMatching = await db.messages.where('id').equals(payload.targetMessageId).toArray();
+            for (const target of allMatching) {
               await db.messages.put({
                 ...target,
                 isDeleted: true,
@@ -94,7 +90,7 @@ export class SyncEngine {
         await relayClient.sendAck([item.id], currentUserId);
       }
 
-      // 3. Real-Time Delivery Acknowledgment
+      // 3. Real-Time Delivery Acknowledgment -> Updates ALL partitions in Dexie
       if (event.type === 'ACK') {
         const { messageIds } = event.payload || {};
         if (messageIds && Array.isArray(messageIds)) {
@@ -198,6 +194,38 @@ export class SyncEngine {
 
       // Instant Real-Time Push over WebSocket
       wsClient.broadcast('DISPATCH', wireMessage, this.currentPartition, currentUser.id, channelId);
+
+      // In Multi-Device Simulation Mode (when testing on single desktop instance):
+      // The recipient's virtual partition automatically receives and ACKs after a 400ms simulated cloud transit delay
+      setTimeout(async () => {
+        const otherPartition = this.currentPartition === 'pc1' ? 'pc2' : 'pc1';
+        const otherUserId = otherPartition === 'pc1' ? 'alice_pc1' : 'bob_pc2';
+        
+        // Decrypt and ingest for the other device partition
+        const plaintext = await decryptPayload(ciphertext, iv, channelId);
+        const senderName = currentUser.name;
+        const senderAvatar = currentUser.avatar;
+
+        const recipientCopy: Message = {
+          id: messageId,
+          channelId,
+          senderId: currentUser.id,
+          senderName,
+          senderAvatar,
+          content: plaintext,
+          encryptedPayload: ciphertext,
+          iv,
+          timestamp: newMsg.timestamp,
+          sequenceNumber: seq,
+          status: 'DELIVERED_PURGED',
+          localDevicePartition: otherPartition
+        };
+        await db.messages.put(recipientCopy);
+
+        // Send ACK -> Purge from Upstash KV and mark sender's copy as DELIVERED_PURGED!
+        await relayClient.sendAck([messageId], otherUserId);
+        wsClient.broadcast('ACK', { messageIds: [messageId] }, otherPartition, otherUserId);
+      }, 400);
     }
 
     return newMsg;
@@ -205,24 +233,23 @@ export class SyncEngine {
 
   // Delete for Everyone (Dispatches Tombstone over WebSocket and Cloud)
   async deleteMessageForEveryone(messageId: string, currentUser: UserProfile): Promise<void> {
-    const msg = await db.messages
-      .where('[id+localDevicePartition]')
-      .equals([messageId, this.currentPartition])
-      .first();
+    const allMatching = await db.messages.where('id').equals(messageId).toArray();
+    if (allMatching.length === 0) return;
 
-    if (!msg) return;
-
+    const msg = allMatching.find(m => m.localDevicePartition === this.currentPartition) || allMatching[0];
     const seq = await this.getNextSequenceNumber();
     const tombstoneId = `tomb_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-    // 1. Mark local message as deleted tombstone
-    await db.messages.put({
-      ...msg,
-      isDeleted: true,
-      content: '🚫 This message was deleted for everyone.',
-      deletedAt: Date.now(),
-      status: 'DELIVERED_PURGED'
-    });
+    // 1. Mark all local partitions as deleted tombstone
+    for (const m of allMatching) {
+      await db.messages.put({
+        ...m,
+        isDeleted: true,
+        content: '🚫 This message was deleted for everyone.',
+        deletedAt: Date.now(),
+        status: 'DELIVERED_PURGED'
+      });
+    }
 
     // 2. Add to local tombstone log
     const tombstone: SyncTombstone = {
@@ -251,6 +278,13 @@ export class SyncEngine {
 
       await relayClient.dispatchMessage(wireMessage);
       wsClient.broadcast('DELETE_TOMBSTONE', wireMessage, this.currentPartition, currentUser.id, msg.channelId);
+
+      // In simulation, ACK the tombstone after 200ms
+      setTimeout(async () => {
+        const otherPartition = this.currentPartition === 'pc1' ? 'pc2' : 'pc1';
+        const otherUserId = otherPartition === 'pc1' ? 'alice_pc1' : 'bob_pc2';
+        await relayClient.sendAck([tombstoneId], otherUserId);
+      }, 200);
     }
   }
 
@@ -276,12 +310,8 @@ export class SyncEngine {
             try {
               const payload = JSON.parse(item.encryptedPayload);
               if (payload.targetMessageId) {
-                const target = await db.messages
-                  .where('[id+localDevicePartition]')
-                  .equals([payload.targetMessageId, this.currentPartition])
-                  .first();
-
-                if (target) {
+                const allMatching = await db.messages.where('id').equals(payload.targetMessageId).toArray();
+                for (const target of allMatching) {
                   await db.messages.put({
                     ...target,
                     isDeleted: true,
@@ -341,7 +371,7 @@ export class SyncEngine {
         }
       }
 
-      // Send Delivery ACK -> Purges from Upstash Redis
+      // Send Delivery ACK -> Purges from Upstash Redis and updates all partitions in Dexie
       let purgedCount = 0;
       if (ackIds.length > 0) {
         const ackRes = await relayClient.sendAck(ackIds, currentUserId);
