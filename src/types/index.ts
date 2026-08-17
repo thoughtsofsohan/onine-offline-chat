@@ -98,3 +98,11 @@ export interface AISummaryResult {
   cloudCostDollars: number;
   privacyGuarantee: string;
 }
+
+export interface CloudServiceStackStatus {
+  vercelFunctions: { status: 'ONLINE' | 'STANDBY'; latencyMs: number; memoryFootprint: string };
+  vercelKV: { status: 'ONLINE'; provider: 'Upstash Redis'; activeQueues: number; autoTtlDays: number; purgedOnAckCount: number };
+  vercelPostgres: { status: 'ONLINE'; provider: 'Neon Serverless'; retainedChatRows: 0; registeredDevices: number };
+  vercelEdgeConfig: { status: 'ONLINE'; globalVersion: string; readLatencyMs: string };
+}
+
