@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZeroCloud Enterprise - 12-Slide Investor Pitch Deck</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #0b0f17; color: #f3f4f6; }
+    .slide { display: none; min-height: 80vh; }
+    .slide.active { display: flex; flex-direction: column; justify-content: center; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-6 md:p-12 select-none">
+  <!-- Top Navigation Header -->
+  <header class="flex justify-between items-center border-b border-gray-800 pb-4 mb-6">
+    <div class="flex items-center gap-3">
+      <div class="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center font-bold text-white text-xs">ZC</div>
+      <span class="font-bold text-sm tracking-wide text-gray-200">ZeroCloud Enterprise Pitch Deck</span>
+    </div>
+    <div id="slideCounter" class="text-xs font-mono text-gray-400 bg-gray-900 border border-gray-800 px-3 py-1 rounded-full">
+      Slide 1 / 12
+    </div>
+  </header>
+
+  <!-- Main Slide Display Area -->
+  <main class="flex-1 max-w-5xl mx-auto w-full">
+    <!-- SLIDE 1 -->
+    <div class="slide active space-y-6 text-center">
+      <div class="inline-block bg-blue-500/15 border border-blue-500/30 text-blue-400 px-4 py-1 rounded-full text-xs font-semibold">
+        CONFIDENTIAL INVESTOR MEMORANDUM • 2026
+      </div>
+      <h1 class="text-4xl md:text-5xl font-extrabold text-white tracking-tight leading-tight">
+        ZeroCloud Enterprise
+      </h1>
+      <p class="text-xl text-blue-400 font-medium">Signal meets Local-First Enterprise AI</p>
+      <p class="text-gray-400 max-w-2xl mx-auto text-sm leading-relaxed">
+        The first workplace communication platform where cloud storage is strictly ephemeral, messages reside solely on endpoint devices, and AI runs 100% on-device for zero API overhead.
+      </p>
+    </div>
+
+    <!-- SLIDE 2 -->
+    <div class="slide space-y-6">
+      <div class="text-rose-400 font-mono text-xs font-semibold uppercase">Slide 02 • Market Failure</div>
+      <h2 class="text-3xl font-bold text-white">The Problem: Skyrocketing SaaS Costs & Data Leaks</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
+        <div class="p-6 rounded-xl bg-gray-900/80 border border-gray-800 space-y-3">
+          <div class="text-2xl">💸</div>
+          <h3 class="font-bold text-white text-base">Storage Overhead</h3>
+          <p class="text-gray-400 text-xs leading-relaxed">Slack/Teams charge $15–$25/user/month to store petabytes of old messages and PDFs that companies don't need in the cloud.</p>
+        </div>
+        <div class="p-6 rounded-xl bg-gray-900/80 border border-gray-800 space-y-3">
+          <div class="text-2xl">🤖</div>
+          <h3 class="font-bold text-white text-base">Exploding AI Bills</h3>
+          <p class="text-gray-400 text-xs leading-relaxed">Calling OpenAI/Anthropic APIs on every corporate prompt generates unpredictable per-token monthly invoices.</p>
+        </div>
+        <div class="p-6 rounded-xl bg-gray-900/80 border border-gray-800 space-y-3">
+          <div class="text-2xl">🛡️</div>
+          <h3 class="font-bold text-white text-base">IP Data Exposure</h3>
+          <p class="text-gray-400 text-xs leading-relaxed">Proprietary source code, legal records, and trade secrets are exposed to SaaS cloud breaches and model training scraping.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 3 -->
+    <div class="slide space-y-6">
+      <div class="text-emerald-400 font-mono text-xs font-semibold uppercase">Slide 03 • The Solution</div>
+      <h2 class="text-3xl font-bold text-white">The Solution: Local-First Ephemeral Messaging</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+        <div class="p-6 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-3">
+          <h3 class="font-bold text-emerald-300 text-base">1. Stateless Ephemeral Transit</h3>
+          <p class="text-gray-300 text-xs leading-relaxed">The cloud relay acts strictly as a stateless routing pipe. As soon as a message is delivered and acknowledged (ACK), it is permanently purged from cloud memory.</p>
+        </div>
+        <div class="p-6 rounded-xl bg-purple-950/20 border border-purple-800/40 space-y-3">
+          <h3 class="font-bold text-purple-300 text-base">2. 100% On-Device Local SLM</h3>
+          <p class="text-gray-300 text-xs leading-relaxed">Quantized 1B-3B parameter models run directly on employee laptop CPUs/NPUs to provide instant thread summarization and semantic search for $0 in API costs.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 4 -->
+    <div class="slide space-y-6">
+      <div class="text-blue-400 font-mono text-xs font-semibold uppercase">Slide 04 • Architecture</div>
+      <h2 class="text-3xl font-bold text-white">Core Architecture & Ephemeral Data Flow</h2>
+      <div class="p-6 rounded-xl bg-gray-900 border border-gray-800 text-xs font-mono space-y-3 text-left">
+        <div class="text-blue-400">1. [PC 1 (Alice)] Encrypts message locally with AES-GCM 256-bit key</div>
+        <div class="text-purple-400">2. [Cloud Relay] Transits ciphertext payload (zero disk writes, pure in-memory)</div>
+        <div class="text-emerald-400">3. [PC 2 (Bob)] Ingests ciphertext, decrypts locally, writes to local SQLite/IndexedDB</div>
+        <div class="text-rose-400">4. [ACK Signal] PC 2 sends delivery receipt -> Cloud broker immediately wipes message from memory</div>
+      </div>
+    </div>
+
+    <!-- SLIDE 5 -->
+    <div class="slide space-y-6">
+      <div class="text-cyan-400 font-mono text-xs font-semibold uppercase">Slide 05 • 3 Engineering Pillars</div>
+      <h2 class="text-3xl font-bold text-white">The Three Pillars of ZeroCloud</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
+        <div class="p-5 rounded-xl bg-gray-900 border border-gray-800 space-y-2">
+          <div class="font-bold text-cyan-400 text-sm">Pillar 1: Ephemeral Transit</div>
+          <p class="text-gray-400 text-xs">Stateless WebSockets / Serverless Edge pipe with TTL store-and-forward queue.</p>
+        </div>
+        <div class="p-5 rounded-xl bg-gray-900 border border-gray-800 space-y-2">
+          <div class="font-bold text-purple-400 text-sm">Pillar 2: Local Admin Hub</div>
+          <p class="text-gray-400 text-xs">Monotonic sequence numbers and tombstone log compaction for reliable offline sync.</p>
+        </div>
+        <div class="p-5 rounded-xl bg-gray-900 border border-gray-800 space-y-2">
+          <div class="font-bold text-emerald-400 text-sm">Pillar 3: Embedded SLM</div>
+          <p class="text-gray-400 text-xs">Quantized Llama-3.2 / Qwen running natively without burning external cloud tokens.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 6 -->
+    <div class="slide space-y-6">
+      <div class="text-amber-400 font-mono text-xs font-semibold uppercase">Slide 06 • Remote WFH WAN Sync</div>
+      <h2 class="text-3xl font-bold text-white">Remote & Work-From-Home Synchronization</h2>
+      <div class="p-6 rounded-xl bg-gray-900 border border-gray-800 text-xs text-gray-300 space-y-3">
+        <p>Whether employees are in an office gigabit LAN or on home Airtel/Jio Wi-Fi behind CGNAT, ZeroCloud uses encrypted reverse tunnels to exchange sequence checkpoints without complex static IPs or router port forwarding.</p>
+        <div class="p-4 rounded bg-gray-950 border border-gray-800 text-emerald-400 font-mono">
+          Sync Query: "Fetch all event frames where sequenceNumber > #42,100" -> Replay & Store locally -> ACK -> Cloud Purge.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 7 -->
+    <div class="slide space-y-6">
+      <div class="text-emerald-400 font-mono text-xs font-semibold uppercase">Slide 07 • Unit Economics</div>
+      <h2 class="text-3xl font-bold text-white">Disruptive TCO: 80%+ Cost Reduction</h2>
+      <div class="p-6 rounded-xl bg-emerald-950/20 border border-emerald-500/40 text-center space-y-4">
+        <div class="text-5xl font-extrabold text-emerald-400 font-mono">85% Lower Cost</div>
+        <p class="text-gray-300 text-sm max-w-xl mx-auto">Because our cloud relay retains zero persistent storage and incurs zero third-party AI API charges, our gross profit margins exceed 90%.</p>
+      </div>
+    </div>
+
+    <!-- SLIDE 8 -->
+    <div class="slide space-y-6">
+      <div class="text-blue-400 font-mono text-xs font-semibold uppercase">Slide 08 • Cost Comparison</div>
+      <h2 class="text-3xl font-bold text-white">1,000-Seat Enterprise Annual Cost Savings</h2>
+      <div class="grid grid-cols-3 gap-6 pt-4 text-center">
+        <div class="p-6 rounded-xl bg-gray-900 border border-gray-800">
+          <div class="text-xs text-gray-400">Slack Business+</div>
+          <div class="text-2xl font-bold text-rose-400 font-mono my-2">$180,000 / yr</div>
+        </div>
+        <div class="p-6 rounded-xl bg-gray-900 border border-gray-800">
+          <div class="text-xs text-gray-400">Teams + Copilot</div>
+          <div class="text-2xl font-bold text-amber-400 font-mono my-2">$240,000 / yr</div>
+        </div>
+        <div class="p-6 rounded-xl bg-emerald-950/40 border border-emerald-500/60 shadow-xl">
+          <div class="text-xs text-emerald-400 font-bold">ZeroCloud Enterprise</div>
+          <div class="text-2xl font-bold text-emerald-400 font-mono my-2">$36,000 / yr</div>
+          <div class="text-[11px] text-emerald-300">Save $204,000 annually</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 9 -->
+    <div class="slide space-y-6">
+      <div class="text-purple-400 font-mono text-xs font-semibold uppercase">Slide 09 • Enterprise Security</div>
+      <h2 class="text-3xl font-bold text-white">Zero-Knowledge End-to-End Encryption</h2>
+      <div class="grid grid-cols-2 gap-6 pt-4 text-left">
+        <div class="p-5 rounded-xl bg-gray-900 border border-gray-800 space-y-2">
+          <div class="font-bold text-white text-sm">Hardware-Level Key Storage</div>
+          <p class="text-gray-400 text-xs">Cryptographic keys reside strictly within the client device OS keystore/IndexedDB.</p>
+        </div>
+        <div class="p-5 rounded-xl bg-gray-900 border border-gray-800 space-y-2">
+          <div class="font-bold text-white text-sm">Zero Prompt Data Leakage</div>
+          <p class="text-gray-400 text-xs">All summarization and AI prompts execute on local CPU/NPU, never traversing external networks.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 10 -->
+    <div class="slide space-y-6">
+      <div class="text-cyan-400 font-mono text-xs font-semibold uppercase">Slide 10 • Competitive Matrix</div>
+      <h2 class="text-3xl font-bold text-white">ZeroCloud vs Slack vs Signal</h2>
+      <div class="p-4 rounded-xl bg-gray-900 border border-gray-800 text-xs overflow-x-auto text-left">
+        <table class="w-full">
+          <tr class="border-b border-gray-800 text-gray-400"><th class="p-2">Feature</th><th class="p-2">Slack</th><th class="p-2">Signal</th><th class="p-2 text-emerald-400">ZeroCloud</th></tr>
+          <tr class="border-b border-gray-800/60"><td class="p-2">Zero Cloud Storage</td><td class="p-2 text-rose-400">No</td><td class="p-2 text-emerald-400">Yes</td><td class="p-2 text-emerald-400 font-bold">Yes</td></tr>
+          <tr class="border-b border-gray-800/60"><td class="p-2">Local SQLite Storage</td><td class="p-2 text-rose-400">No</td><td class="p-2 text-emerald-400">Yes</td><td class="p-2 text-emerald-400 font-bold">Yes</td></tr>
+          <tr><td class="p-2">Built-in Local AI Engine</td><td class="p-2 text-rose-400">No (Cloud API)</td><td class="p-2 text-rose-400">No</td><td class="p-2 text-emerald-400 font-bold">Yes (100% Offline)</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- SLIDE 11 -->
+    <div class="slide space-y-6">
+      <div class="text-blue-400 font-mono text-xs font-semibold uppercase">Slide 11 • GTM Roadmap</div>
+      <h2 class="text-3xl font-bold text-white">Go-To-Market Execution Plan</h2>
+      <div class="grid grid-cols-4 gap-4 text-xs text-left">
+        <div class="p-4 rounded-xl bg-gray-900 border border-blue-500/40 space-y-1"><div class="font-bold text-blue-400">Q1: MVP</div><p class="text-gray-400">Windows Client + Ephemeral Cloud Relay</p></div>
+        <div class="p-4 rounded-xl bg-gray-900 border border-gray-800 space-y-1"><div class="font-bold text-purple-400">Q2: Pilots</div><p class="text-gray-400">3-5 security boutiques & law firms</p></div>
+        <div class="p-4 rounded-xl bg-gray-900 border border-gray-800 space-y-1"><div class="font-bold text-emerald-400">Q3: Funding</div><p class="text-gray-400">Raise $150k-$250k pre-seed & grant checks</p></div>
+        <div class="p-4 rounded-xl bg-gray-900 border border-gray-800 space-y-1"><div class="font-bold text-amber-400">Q4: Scale</div><p class="text-gray-400">Commercial enterprise rollout</p></div>
+      </div>
+    </div>
+
+    <!-- SLIDE 12 -->
+    <div class="slide space-y-6 text-center">
+      <div class="text-emerald-400 font-mono text-xs font-semibold uppercase">Slide 12 • Call to Action</div>
+      <h2 class="text-4xl font-extrabold text-white">Join the Local-First Revolution</h2>
+      <p class="text-gray-300 max-w-xl mx-auto text-sm">
+        Currently raising $150k-$250k Pre-Seed round to finalize native cross-platform client and onboard initial pilot cohorts.
+      </p>
+      <div class="inline-block p-4 rounded-xl bg-blue-950/30 border border-blue-500/40 text-blue-300 text-xs font-mono">
+        Contact: founders@zerocloud.chat • GitHub: github.com/zerocloud-chat
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Navigation Buttons -->
+  <footer class="flex justify-between items-center border-t border-gray-800 pt-4 mt-6">
+    <button id="prevBtn" onclick="changeSlide(-1)" class="px-4 py-2 bg-gray-900 hover:bg-gray-800 text-gray-300 rounded-lg text-xs font-medium border border-gray-800">
+      ← Previous Slide
+    </button>
+    <button id="nextBtn" onclick="changeSlide(1)" class="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold">
+      Next Slide →
+    </button>
+  </footer>
+
+  <script>
+    let current = 0;
+    const slides = document.querySelectorAll('.slide');
+    const counter = document.getElementById('slideCounter');
+
+    function update() {
+      slides.forEach((s, idx) => {
+        s.classList.toggle('active', idx === current);
+      });
+      counter.innerText = `Slide ${current + 1} / ${slides.length}`;
+      document.getElementById('prevBtn').disabled = (current === 0);
+      document.getElementById('prevBtn').style.opacity = (current === 0) ? '0.4' : '1';
+    }
+
+    function changeSlide(direction) {
+      current = Math.max(0, Math.min(slides.length - 1, current + direction));
+      update();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') changeSlide(1);
+      if (e.key === 'ArrowLeft') changeSlide(-1);
+    });
+
+    update();
+  </script>
+</body>
+</html>
