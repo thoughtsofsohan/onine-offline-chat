@@ -101,7 +101,7 @@ export class RelayClient {
   }
 
   getBaseUrl(): string {
-    return this.customBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
+    return this.customBaseUrl || import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
   }
 
   // 1. Dispatch message to ephemeral cloud broker
