@@ -99,16 +99,14 @@ export class SyncEngine {
         const { messageIds } = event.payload || {};
         if (messageIds && Array.isArray(messageIds)) {
           for (const mid of messageIds) {
-            const target = await db.messages
-              .where('[id+localDevicePartition]')
-              .equals([mid, this.currentPartition])
-              .first();
-
-            if (target && target.status !== 'DELIVERED_PURGED') {
-              await db.messages.put({
-                ...target,
-                status: 'DELIVERED_PURGED'
-              });
+            const allMatching = await db.messages.where('id').equals(mid).toArray();
+            for (const m of allMatching) {
+              if (m.status !== 'DELIVERED_PURGED') {
+                await db.messages.put({
+                  ...m,
+                  status: 'DELIVERED_PURGED'
+                });
+              }
             }
           }
         }

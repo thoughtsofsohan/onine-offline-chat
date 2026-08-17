@@ -2,6 +2,7 @@
 // Ensures 0 permanent retention: Messages are buffered in Upstash Redis ONLY until recipient ACK.
 
 import { Redis } from '@upstash/redis';
+import { db } from './db';
 import type { CloudInspectorStats } from '../types';
 
 export interface EphemeralWireMessage {
@@ -135,7 +136,6 @@ export class RelayClient {
 
   // 1. Dispatch message to Upstash Redis & local broker
   async dispatchMessage(msg: EphemeralWireMessage): Promise<boolean> {
-    // Always enqueue locally for instantaneous cross-tab/device simulation
     localBroker.enqueue(msg);
     localBroker.broadcast('DISPATCH', msg);
 
@@ -156,20 +156,6 @@ export class RelayClient {
       } catch (redisErr) {
         console.warn('Upstash Redis dispatch warning (falling back to local broker):', redisErr);
       }
-    }
-
-    // HTTP / Serverless fallback if configured
-    try {
-      const baseUrl = this.getBaseUrl();
-      if (baseUrl && !baseUrl.startsWith('file:')) {
-        await fetch(`${baseUrl}/api/relay`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(msg)
-        });
-      }
-    } catch {
-      // Handled gracefully
     }
 
     return true;
@@ -193,6 +179,9 @@ export class RelayClient {
               if (parsed.senderId !== clientId) {
                 collected.push(parsed);
               }
+            } else {
+              // Clean orphaned queue pointers
+              await this.redis.lrem(queueKey, 0, mid);
             }
           }
           if (collected.length > 0) {
@@ -208,7 +197,7 @@ export class RelayClient {
     return localBroker.getPending(clientId, channelId, clientId);
   }
 
-  // 3. Send Delivery ACK -> Cloud instantly purges payload
+  // 3. Send Delivery ACK -> Cloud instantly purges payload and updates all local partitions
   async sendAck(messageIds: string[], clientId: string): Promise<{ purged: number; remainingInCloud: number }> {
     const localPurged = localBroker.purge(messageIds);
     localBroker.broadcast('ACK', { messageIds });
@@ -216,13 +205,12 @@ export class RelayClient {
     let redisPurged = 0;
     if (this.redis && messageIds.length > 0) {
       try {
+        const channels = ['general', 'engineering', 'security-vault', 'executive-briefs'];
         for (const mid of messageIds) {
           await this.redis.del(`zerocloud:msg:${mid}`);
-          // Remove from channel queues
-          await this.redis.lrem('zerocloud:queue:general', 0, mid);
-          await this.redis.lrem('zerocloud:queue:engineering', 0, mid);
-          await this.redis.lrem('zerocloud:queue:security-vault', 0, mid);
-          await this.redis.lrem('zerocloud:queue:executive-briefs', 0, mid);
+          for (const ch of channels) {
+            await this.redis.lrem(`zerocloud:queue:${ch}`, 0, mid);
+          }
           redisPurged += 1;
         }
         await this.redis.incrby('zerocloud:stats:total_purged', redisPurged);
@@ -231,9 +219,26 @@ export class RelayClient {
       }
     }
 
+    // Immediately mark ALL records across ALL local partitions with this ID as DELIVERED_PURGED
+    try {
+      for (const mid of messageIds) {
+        const allMatching = await db.messages.where('id').equals(mid).toArray();
+        for (const m of allMatching) {
+          if (m.status !== 'DELIVERED_PURGED') {
+            await db.messages.put({
+              ...m,
+              status: 'DELIVERED_PURGED'
+            });
+          }
+        }
+      }
+    } catch {}
+
+    const currentStats = await this.getCloudStats();
+
     return {
       purged: redisPurged || localPurged,
-      remainingInCloud: localBroker.getStats().stats.inFlightEphemeralMessages
+      remainingInCloud: currentStats.stats.inFlightEphemeralMessages
     };
   }
 
@@ -257,6 +262,9 @@ export class RelayClient {
               if (!activeItems.some(x => x.id === item.id)) {
                 activeItems.push(item);
               }
+            } else {
+              // Clean stale queue item
+              await this.redis.lrem(`zerocloud:queue:${ch}`, 0, id);
             }
           }
         }
